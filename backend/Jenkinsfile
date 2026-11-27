@@ -1,0 +1,58 @@
+pipeline {
+    agent any
+ 
+    stages {
+        stage('Deploy to EC2') {
+            steps {
+                // Securely load the SSH key to log into your EC2 instance
+                sshagent(['hrms-key']) {
+                    
+                    // Bundle your Environment configuration file AND your Git credentials together
+                    withCredentials([
+                        file(credentialsId: 'env-hrms-backend', variable: 'ENV_FILE'),
+                        usernamePassword(credentialsId: 'hrms_backend', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')
+                    ]) {
+                        sh '''
+                            # 1. Clean up old temporary files on the EC2 server
+                            ssh -o StrictHostKeyChecking=no ubuntu@3.91.30.14 "rm -f /home/ubuntu/.env.tmp"
+                            
+                            # 2. Securely copy the environment variables onto the server
+                            scp -o StrictHostKeyChecking=no "$ENV_FILE" ubuntu@3.91.30.14:/home/ubuntu/.env.tmp
+                            
+                            # 3. Connect to the EC2 server and manage the application deployment
+                            ssh -A \
+                              -o StrictHostKeyChecking=no \
+                              -o ServerAliveInterval=30 \
+                              -o ServerAliveCountMax=20 \
+                              -o ConnectTimeout=30 \
+                              ubuntu@3.91.30.14 "
+                                set -e
+                                
+                                # Remove old local code repository folder
+                                rm -rf /home/ubuntu/Backend
+                                
+                                # FIX: Clean URL format without the malformed colons and slashes
+                                git clone -b devops-ephraim https://${GIT_USER}:${GIT_TOKEN}@github.com/HRMsOwn/Backend.git /home/ubuntu/Backend
+                                
+                                cd /home/ubuntu/Backend
+                                
+                                # Take down any previously running Docker containers cleanly
+                                docker compose down || true
+                                
+                                # Clear cache layers to avoid running out of disk space on the 100GB volume
+                                docker system prune -f
+                                
+                                # Swap the configuration environment into place
+                                mv -f /home/ubuntu/.env.tmp .env
+                                chmod 600 .env
+                                
+                                # Build and scale up backend microservices in detached mode
+                                docker compose up -d --build
+                            "
+                        '''
+                    }
+                }
+            }
+        }
+    }
+}
