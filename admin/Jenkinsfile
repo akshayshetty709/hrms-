@@ -1,0 +1,60 @@
+pipeline {
+    agent any
+
+    environment {
+        S3_BUCKET = 'hrms-front1-e3yggb'
+        CLOUDFRONT_DISTRIBUTION_ID = 'E19YHJ383UB0VL'
+    }
+
+    stages {
+
+        stage('Git Clone') {
+            steps {
+                git( branch: 'main',
+                    credentialsId:'hrms_backend',
+                    url: 'https://github.com/HRMsOwn/HR_Panel.git'
+                )
+            }
+        }
+
+        stage('Install Dependencies') {
+            steps {
+                sh 'npm install'
+            }
+        }
+
+        stage('Build') {
+            steps {
+                withCredentials([file(credentialsId: 'env-hrpannel', variable: 'ENV_FILE')]) {
+                    sh 'touch .env && chmod 666 .env || true'
+                    sh 'cp "$ENV_FILE" .env'
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Deploy to S3') {
+            steps {
+                withAWS(
+                    credentials: 'hrms_prj') {
+                    sh '''
+                        aws s3 sync ./dist s3://$S3_BUCKET --delete
+                    '''
+                }
+            }
+        }
+
+        stage('CloudFront Invalidation') {
+            steps {
+                withAWS(
+                    credentials: 'hrms_prj') {
+                    sh '''
+                        aws cloudfront create-invalidation \
+                            --distribution-id $CLOUDFRONT_DISTRIBUTION_ID \
+                            --paths "/*"
+                    '''
+                }
+            }
+        }
+    }
+}
