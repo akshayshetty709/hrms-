@@ -6,9 +6,9 @@ data "aws_vpc" "default" {
   default = true
 }
 
-# Latest Amazon Linux 2023
-data "aws_ssm_parameter" "al2023" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+# Latest Ubuntu 26.04 LTS (official Canonical AMI via SSM parameter)
+data "aws_ssm_parameter" "ubuntu" {
+  name = "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
 }
 
 resource "aws_security_group" "ec2" {
@@ -49,7 +49,7 @@ resource "aws_security_group" "ec2" {
 }
 
 resource "aws_instance" "this" {
-  ami                    = data.aws_ssm_parameter.al2023.value
+  ami                    = data.aws_ssm_parameter.ubuntu.value
   instance_type          = var.instance_type
   key_name               = var.key_name
   vpc_security_group_ids = [aws_security_group.ec2.id]
@@ -172,26 +172,26 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
-  # Default behavior -> EC2 (dynamic, no caching)
+  # Default behavior -> S3 (static files, cached)
   default_cache_behavior {
+    target_origin_id         = local.s3_origin_id
+    viewer_protocol_policy   = "redirect-to-https"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS"]
+    cached_methods           = ["GET", "HEAD"]
+    cache_policy_id          = aws_cloudfront_cache_policy.s3_cors.id
+    origin_request_policy_id = local.origin_req_cors_s3 # forwards Origin + CORS request headers to S3
+    compress                 = true
+  }
+
+  # Ordered behavior -> EC2 for /api/* (dynamic, no caching)
+  ordered_cache_behavior {
+    path_pattern             = var.ec2_path_pattern
     target_origin_id         = local.ec2_origin_id
     viewer_protocol_policy   = "redirect-to-https"
     allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods           = ["GET", "HEAD"]
     cache_policy_id          = local.cache_policy_disabled
     origin_request_policy_id = local.origin_req_all_no_host
-    compress                 = true
-  }
-
-  # Ordered behavior -> S3 (static files, cached)
-  ordered_cache_behavior {
-    path_pattern           = var.s3_path_pattern
-    target_origin_id       = local.s3_origin_id
-    viewer_protocol_policy = "redirect-to-https"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-    cached_methods         = ["GET", "HEAD"]
-    cache_policy_id          = aws_cloudfront_cache_policy.s3_cors.id
-    origin_request_policy_id = local.origin_req_cors_s3 # forwards Origin + CORS request headers to S3
     compress                 = true
   }
 

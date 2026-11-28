@@ -38,8 +38,8 @@ variable "app_port" {
   default     = 80
 }
 
-variable "s3_path_pattern" {
-  description = "CloudFront path pattern routed to the S3 origin"
+variable "ec2_path_pattern" {
+  description = "CloudFront path pattern routed to the EC2 origin (S3 is the default behavior)"
   type        = string
-  default     = "/static/*"
+  default     = "/api/*"
 }
