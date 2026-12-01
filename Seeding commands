@@ -1,0 +1,5 @@
+docker exec -it hrms_auth_service node dist/database/run-migrations.js
+docker exec -it hrms_auth_service node dist/database/seeds/seed.js
+docker exec -it hrms_auth_service node dist/scripts/migrate-platform-users.js
+docker restart hrms_auth_service
+docker logs hrms_auth_service --tail 30
